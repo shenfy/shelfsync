@@ -1,0 +1,20 @@
+{
+  "name": "shelfsync-server",
+  "version": "1.0.0",
+  "description": "ShelfSync serverless backend for KOReader progress sync",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply shelfsync",
+    "db:create": "wrangler d1 create shelfsync"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240405.0",
+    "@vitest/ui": "^4.1.5",
+    "miniflare": "^4.20260504.0",
+    "typescript": "^5.4.5",
+    "vitest": "^4.1.5",
+    "wrangler": "^4.88.0"
+  }
+}

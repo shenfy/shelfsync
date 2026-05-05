@@ -1,0 +1,11 @@
+name = "shelfsync"
+main = "src/index.ts"
+compatibility_date = "2024-01-01"
+
+[vars]
+# API_KEY should be set as a secret: wrangler secret put API_KEY
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shelfsync"
+database_id = "25765f62-9564-4a26-b88b-598a25f06299"
