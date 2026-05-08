@@ -282,13 +282,74 @@ function ShelfSync:pullProgress()
     end
 
     if type(body.percentage) ~= "number" or type(body.progress) ~= "string" then
+        local metadata = self:getMetadata()
+        if metadata.title and metadata.title ~= "" then
+            UIManager:show(ConfirmBox:new{
+                text = _("No progress found for this document's hash. Search by title and author instead?"),
+                ok_callback = function()
+                    self:pullByMetadata(digest, metadata)
+                end,
+            })
+        else
+            UIManager:show(InfoMessage:new{
+                text = _("No progress found for this document on the server."),
+                timeout = 3,
+            })
+        end
+        return
+    end
+
+    self:applyProgress(body)
+end
+
+function ShelfSync:pullByMetadata(digest, metadata)
+    local ShelfSyncClient = require("ShelfSyncClient")
+    local client = ShelfSyncClient:new{
+        base_url = self.settings.custom_server,
+        api_key = self.settings.api_key,
+    }
+
+    Device:setIgnoreInput(true)
+    local ok, status, body = pcall(client.pull_progress_by_metadata, client, digest, metadata)
+    Device:setIgnoreInput(false)
+
+    if not ok then
+        logger.dbg("ShelfSync: pull-by-metadata error:", status)
         UIManager:show(InfoMessage:new{
-            text = _("No progress found for this document on the server."),
+            text = _("Pull failed. Check your network connection and server URL."),
             timeout = 3,
         })
         return
     end
 
+    if status ~= 200 or not body then
+        local msg = (body and body.error) or _("Unknown server error")
+        UIManager:show(InfoMessage:new{
+            text = T(_("Pull failed: %1"), msg),
+            timeout = 3,
+        })
+        return
+    end
+
+    if type(body.percentage) ~= "number" or type(body.progress) ~= "string" then
+        UIManager:show(InfoMessage:new{
+            text = _("No matching book found on the server."),
+            timeout = 3,
+        })
+        return
+    end
+
+    if body.linked then
+        UIManager:show(InfoMessage:new{
+            text = _("Found matching book and linked this document's hash."),
+            timeout = 3,
+        })
+    end
+
+    self:applyProgress(body)
+end
+
+function ShelfSync:applyProgress(body)
     local local_pct = self:getLastPercent()
     local server_pct = Math.roundPercent(body.percentage)
 
@@ -307,6 +368,7 @@ function ShelfSync:pullProgress()
             text = _("Local progress is ahead of the server. Nothing to pull."),
             timeout = 3,
         })
+    end
     end
 end
 

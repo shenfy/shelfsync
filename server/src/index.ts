@@ -22,6 +22,15 @@ interface LinkPayload {
   overwrite_progress?: boolean;
 }
 
+interface PullPayload {
+  hash: string;
+  metadata: {
+    title?: string;
+    authors?: string;
+    filename?: string;
+  };
+}
+
 function unauthorized(): Response {
   return jsonResponse({ error: 'Unauthorized' }, 401, { 'Access-Control-Allow-Origin': '*' });
 }
@@ -67,8 +76,8 @@ export async function handlePushProgress(request: Request, env: Env): Promise<Re
   let book_id: number;
 
   if (!identity) {
-    const title = metadata?.title || metadata?.filename || 'Untitled';
-    const authors = metadata?.authors || '';
+    const title = (metadata?.title || metadata?.filename || 'Untitled').trim();
+    const authors = (metadata?.authors || '').trim();
     const result = await env.DB.prepare(
       'INSERT INTO books (title, authors) VALUES (?, ?)'
     ).bind(title, authors).run();
@@ -76,7 +85,7 @@ export async function handlePushProgress(request: Request, env: Env): Promise<Re
 
     await env.DB.prepare(
       'INSERT INTO book_identities (book_id, hash, filename, updated_at) VALUES (?, ?, ?, unixepoch())'
-    ).bind(book_id, hash, metadata?.filename || '').run();
+    ).bind(book_id, hash, (metadata?.filename || '').trim()).run();
   } else {
     book_id = identity.book_id;
     await env.DB.prepare(
@@ -134,6 +143,54 @@ export async function handlePullProgress(url: URL, env: Env): Promise<Response> 
     percentage: row.percentage,
     progress: row.progress,
     timestamp: row.timestamp,
+  });
+}
+
+export async function handlePullByMetadata(request: Request, env: Env): Promise<Response> {
+  if (!checkAuth(request, env)) return unauthorized();
+  const body = await request.json<PullPayload>();
+  const { hash, metadata } = body;
+  if (!hash || !metadata) return jsonResponse({ error: 'Missing required fields' }, 400);
+
+  const identity = await env.DB.prepare(
+    'SELECT book_id FROM book_identities WHERE hash = ?'
+  ).bind(hash).first<{ book_id: number }>();
+
+  if (identity) {
+    const row = await env.DB.prepare(
+      'SELECT progress, percentage, timestamp FROM progress WHERE book_id = ?'
+    ).bind(identity.book_id).first<{ progress: string; percentage: number; timestamp: number }>();
+    return jsonResponse({
+      percentage: row?.percentage ?? null,
+      progress: row?.progress ?? null,
+      timestamp: row?.timestamp ?? null,
+      linked: false,
+    });
+  }
+
+  const title = (metadata.title || metadata.filename || '').trim();
+  const authors = (metadata.authors || '').trim();
+  if (!title) return jsonResponse({ percentage: null, progress: null, linked: false }, 200);
+
+  const book = await env.DB.prepare(
+    'SELECT id FROM books WHERE title = ? AND authors = ?'
+  ).bind(title, authors).first<{ id: number }>();
+
+  if (!book) return jsonResponse({ percentage: null, progress: null, linked: false }, 200);
+
+  await env.DB.prepare(
+    'INSERT INTO book_identities (book_id, hash, filename, updated_at) VALUES (?, ?, ?, unixepoch())'
+  ).bind(book.id, hash, (metadata.filename || '').trim()).run();
+
+  const row = await env.DB.prepare(
+    'SELECT progress, percentage, timestamp FROM progress WHERE book_id = ?'
+  ).bind(book.id).first<{ progress: string; percentage: number; timestamp: number }>();
+
+  return jsonResponse({
+    percentage: row?.percentage ?? null,
+    progress: row?.progress ?? null,
+    timestamp: row?.timestamp ?? null,
+    linked: true,
   });
 }
 
@@ -403,6 +460,17 @@ export default {
       const extraHeaders = { 'Access-Control-Allow-Origin': '*' };
       try {
         const res = await handlePushProgress(request, env);
+        res.headers.set('Access-Control-Allow-Origin', '*');
+        return res;
+      } catch (e) {
+        return jsonResponse({ error: String(e) }, 500, { 'Access-Control-Allow-Origin': '*' });
+      }
+    }
+
+    if (path === '/sync/progress/pull' && request.method === 'POST') {
+      if (!checkAuth(request, env)) return unauthorized();
+      try {
+        const res = await handlePullByMetadata(request, env);
         res.headers.set('Access-Control-Allow-Origin', '*');
         return res;
       } catch (e) {

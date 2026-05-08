@@ -87,4 +87,11 @@ function ShelfSyncClient:pull_progress(hash)
     return self:_request("GET", "/sync/progress/" .. hash)
 end
 
+function ShelfSyncClient:pull_progress_by_metadata(hash, metadata)
+    return self:_request("POST", "/sync/progress/pull", {
+        hash = hash,
+        metadata = metadata,
+    })
+end
+
 return ShelfSyncClient

@@ -486,7 +486,6 @@ describe('ShelfSync API', () => {
           metadata: { title: 'To Delete', authors: 'Tester' },
           progress: 'urn:10',
           percentage: 0.1,
-
         }),
       }), env);
 
@@ -500,6 +499,85 @@ describe('ShelfSync API', () => {
       const listRes2 = await handleListBooks(env);
       const list2 = await listRes2.json();
       expect(list2.books).toEqual([]);
+    });
+  });
+
+  describe('POST /sync/progress/pull', () => {
+    it('returns progress when hash exists', async () => {
+      const { handlePushProgress, handlePullByMetadata } = await import('../src/index.ts');
+      const env = makeEnv();
+
+      await handlePushProgress(new Request('http://localhost/sync/progress', {
+        method: 'PUT',
+        headers: { 'Authorization': 'Bearer ' + API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash: 'known-hash', metadata: { title: 'My Book', authors: 'Author' }, progress: 'urn:50', percentage: 0.5 }),
+      }), env);
+
+      const req = new Request('http://localhost/sync/progress/pull', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash: 'known-hash', metadata: { title: 'My Book', authors: 'Author' } }),
+      });
+
+      const res = await handlePullByMetadata(req, env);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.percentage).toBe(0.5);
+      expect(body.linked).toBe(false);
+    });
+
+    it('auto-links and returns progress when hash not found but title+authors match', async () => {
+      const { handlePushProgress, handlePullByMetadata } = await import('../src/index.ts');
+      const env = makeEnv();
+
+      await handlePushProgress(new Request('http://localhost/sync/progress', {
+        method: 'PUT',
+        headers: { 'Authorization': 'Bearer ' + API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash: 'original-hash', metadata: { title: 'My Book', authors: 'Author' }, progress: 'urn:80', percentage: 0.8 }),
+      }), env);
+
+      const req = new Request('http://localhost/sync/progress/pull', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash: 'new-hash', metadata: { title: 'My Book', authors: 'Author' } }),
+      });
+
+      const res = await handlePullByMetadata(req, env);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.percentage).toBe(0.8);
+      expect(body.linked).toBe(true);
+    });
+
+    it('returns null when no match found', async () => {
+      const { handlePullByMetadata } = await import('../src/index.ts');
+      const env = makeEnv();
+
+      const req = new Request('http://localhost/sync/progress/pull', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash: 'unknown-hash', metadata: { title: 'No Such Book', authors: 'Nobody' } }),
+      });
+
+      const res = await handlePullByMetadata(req, env);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.percentage).toBeNull();
+      expect(body.linked).toBe(false);
+    });
+
+    it('returns 401 without auth', async () => {
+      const { handlePullByMetadata } = await import('../src/index.ts');
+      const env = makeEnv();
+
+      const req = new Request('http://localhost/sync/progress/pull', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash: 'x', metadata: { title: 'x' } }),
+      });
+
+      const res = await handlePullByMetadata(req, env);
+      expect(res.status).toBe(401);
     });
   });
 });
