@@ -76,8 +76,8 @@ export async function handlePushProgress(request: Request, env: Env): Promise<Re
   let book_id: number;
 
   if (!identity) {
-    const title = metadata?.title || metadata?.filename || 'Untitled';
-    const authors = metadata?.authors || '';
+    const title = (metadata?.title || metadata?.filename || 'Untitled').trim();
+    const authors = (metadata?.authors || '').trim();
     const result = await env.DB.prepare(
       'INSERT INTO books (title, authors) VALUES (?, ?)'
     ).bind(title, authors).run();
@@ -85,7 +85,7 @@ export async function handlePushProgress(request: Request, env: Env): Promise<Re
 
     await env.DB.prepare(
       'INSERT INTO book_identities (book_id, hash, filename, updated_at) VALUES (?, ?, ?, unixepoch())'
-    ).bind(book_id, hash, metadata?.filename || '').run();
+    ).bind(book_id, hash, (metadata?.filename || '').trim()).run();
   } else {
     book_id = identity.book_id;
     await env.DB.prepare(
@@ -180,7 +180,7 @@ export async function handlePullByMetadata(request: Request, env: Env): Promise<
 
   await env.DB.prepare(
     'INSERT INTO book_identities (book_id, hash, filename, updated_at) VALUES (?, ?, ?, unixepoch())'
-  ).bind(book.id, hash, metadata.filename || '').run();
+  ).bind(book.id, hash, (metadata.filename || '').trim()).run();
 
   const row = await env.DB.prepare(
     'SELECT progress, percentage, timestamp FROM progress WHERE book_id = ?'
@@ -468,7 +468,14 @@ export default {
     }
 
     if (path === '/sync/progress/pull' && request.method === 'POST') {
-      return handlePullByMetadata(request, env);
+      if (!checkAuth(request, env)) return unauthorized();
+      try {
+        const res = await handlePullByMetadata(request, env);
+        res.headers.set('Access-Control-Allow-Origin', '*');
+        return res;
+      } catch (e) {
+        return jsonResponse({ error: String(e) }, 500, { 'Access-Control-Allow-Origin': '*' });
+      }
     }
 
     if (path.startsWith('/sync/progress/') && request.method === 'GET') {
